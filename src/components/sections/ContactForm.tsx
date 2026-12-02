@@ -6,14 +6,12 @@ import { SOLUTION_INDEX as SOLUTIONS, isSolutionSlug } from '@/data/constants/so
 import { buildEnquiryMailto, submitEnquiry, type Enquiry, type SubmitResult } from '@/services/contactService'
 import { cn } from '@/utils/cn'
 
-const BUDGET_OPTIONS = [
-  'Under ₹5 Lakh',
-  '₹5 – 15 Lakh',
-  '₹15 – 40 Lakh',
-  '₹40 Lakh – ₹1 Crore',
-  'Above ₹1 Crore',
-  'Not sure yet',
-]
+/** Select value for "Custom amount"; the visitor's own figure is sent in its place. */
+const CUSTOM_BUDGET = 'custom'
+// The API keeps 60 characters of the budget field.
+const CUSTOM_BUDGET_MAX = 50
+
+const BUDGET_OPTIONS = ['Under ₹25,000', '₹25,000 – ₹50,000', '₹50,000 – ₹1 Lakh', '₹1 – 5 Lakh']
 
 interface FormValues {
   fullName: string
@@ -22,6 +20,7 @@ interface FormValues {
   phone: string
   service: string
   budget: string
+  customBudget: string
   description: string
   consultation: boolean
 }
@@ -44,6 +43,7 @@ function validate(values: FormValues): Errors {
     }
   }
   if (!values.service) errors.service = 'Please choose the service you are interested in.'
+  if (values.budget === CUSTOM_BUDGET && !values.customBudget.trim()) errors.customBudget = 'Please enter your budget.'
   const description = values.description.trim()
   if (description.length < 5) errors.description = 'Please describe your project in at least 10 characters.'
   else if (description.length > 2000) errors.description = 'Please keep the description under 2,000 characters.'
@@ -66,6 +66,7 @@ export function ContactForm({ defaultService, consultation = false, className }:
       phone: '',
       service: defaultService && (isSolutionSlug(defaultService) || defaultService === 'not-sure') ? defaultService : '',
       budget: '',
+      customBudget: '',
       description: '',
       consultation,
     }),
@@ -104,7 +105,7 @@ export function ContactForm({ defaultService, consultation = false, className }:
       phone: values.phone.trim(),
       service: values.service,
       serviceLabel,
-      budget: values.budget,
+      budget: values.budget === CUSTOM_BUDGET ? values.customBudget.trim() : values.budget,
       description: values.description.trim(),
       consultation: values.consultation,
       submittedAt: new Date().toISOString(),
@@ -116,7 +117,7 @@ export function ContactForm({ defaultService, consultation = false, className }:
     event.preventDefault()
     const found = validate(values)
     setErrors(found)
-    setTouched({ fullName: true, company: true, email: true, phone: true, service: true, description: true })
+    setTouched({ fullName: true, company: true, email: true, phone: true, service: true, customBudget: true, description: true })
     if (Object.keys(found).length > 0) {
       const first = (Object.keys(found) as (keyof FormValues)[])[0]
       document.getElementById(fid(first))?.focus()
@@ -269,13 +270,26 @@ export function ContactForm({ defaultService, consultation = false, className }:
                 <option value="not-sure">Not sure yet — need guidance</option>
               </Select>
             </Field>
-            <Field label="Project budget" htmlFor={fid('budget')} hint="Optional — helps us suggest the right scope">
+            <Field
+              label="Project budget"
+              htmlFor={fid('budget')}
+              error={err('customBudget')}
+              hint={
+                values.budget === CUSTOM_BUDGET
+                  ? 'Enter an approximate amount, e.g. ₹3 Lakh or ₹75,000.'
+                  : 'Optional — helps us suggest the right scope'
+              }
+            >
               <Select
                 id={fid('budget')}
                 name="budget"
                 value={values.budget}
-                onChange={(e) => update('budget', e.target.value)}
-                aria-describedby={`${fid('budget')}-hint`}
+                onChange={(e) => {
+                  update('budget', e.target.value)
+                  // The custom input mounts on the next render; move focus to it once it exists.
+                  if (e.target.value === CUSTOM_BUDGET) requestAnimationFrame(() => document.getElementById(fid('customBudget'))?.focus())
+                }}
+                aria-describedby={err('customBudget') ? `${fid('budget')}-error` : `${fid('budget')}-hint`}
               >
                 <option value="">Select a range</option>
                 {BUDGET_OPTIONS.map((b) => (
@@ -283,7 +297,23 @@ export function ContactForm({ defaultService, consultation = false, className }:
                     {b}
                   </option>
                 ))}
+                <option value={CUSTOM_BUDGET}>Custom amount</option>
+                <option value="Not sure yet">Not sure yet</option>
               </Select>
+              {values.budget === CUSTOM_BUDGET && (
+                <Input
+                  id={fid('customBudget')}
+                  name="customBudget"
+                  aria-label="Your budget"
+                  maxLength={CUSTOM_BUDGET_MAX}
+                  value={values.customBudget}
+                  onChange={(e) => update('customBudget', e.target.value)}
+                  onBlur={() => blur('customBudget')}
+                  aria-invalid={Boolean(err('customBudget'))}
+                  aria-describedby={err('customBudget') ? `${fid('budget')}-error` : `${fid('budget')}-hint`}
+                  placeholder="e.g. ₹3 Lakh"
+                />
+              )}
             </Field>
             <Field
               label="Project description"
